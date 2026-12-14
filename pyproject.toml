@@ -1,0 +1,25 @@
+[project]
+name = "worker"
+version = "0.1.0"
+description = "Bank statement extraction workflow worker (OCR -> parse -> validate -> XLSX)"
+requires-python = ">=3.12"
+dependencies = [
+    "mistralai-workflows[mistralai]>=4,<5",
+    "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

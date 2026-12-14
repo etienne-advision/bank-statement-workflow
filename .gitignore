@@ -1,0 +1,16 @@
+# Secrets never belong in the repository.
+.env
+*.key
+
+# Python.
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+dist/
+build/
+
+# Local scratch.
+tmp/
+*.log
