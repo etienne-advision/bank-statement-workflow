@@ -12,6 +12,8 @@ Input:
   file_ids    Mistral Files API ids of statement PDFs (upload with
               purpose="ocr")
   pdf_urls    public URLs of statement PDFs (alternative to file_ids)
+  documents   inline statement PDFs, base64-encoded ({name, base64});
+              handy for small batches without a Files API pre-upload
   output_name base name of the produced workbook (default
               "combined-bank-statements.xlsx")
 """
@@ -28,11 +30,18 @@ from worker.parsing.workbook import build_workbook_bytes
 OCR_MODEL = "mistral-ocr-latest"
 
 
+class InlineDocument(BaseModel):
+    name: str = "statement.pdf"
+    base64: str = Field(description="Raw PDF bytes, base64-encoded")
+
+
 class StatementInput(BaseModel):
     file_ids: list[str] = Field(default_factory=list,
                                 description="Mistral Files API ids of statement PDFs (purpose='ocr')")
     pdf_urls: list[str] = Field(default_factory=list,
                                  description="Public URLs of statement PDFs")
+    documents: list[InlineDocument] = Field(default_factory=list,
+                                            description="Inline statement PDFs, base64-encoded")
     output_name: str = "combined-bank-statements.xlsx"
 
 
@@ -55,14 +64,16 @@ def _file_summary(doc: dict) -> dict:
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=10),
                     retry_policy_max_attempts=3)
-async def extract_statements(file_id: str = "", pdf_url: str = "",
+async def extract_statements(src_name: str = "statement.pdf", file_id: str = "",
+                             pdf_url: str = "", b64: str = "",
                              client=Depends(get_mistral_client)) -> dict:
     """OCR one PDF and parse it. Returns the parsed document or an error record."""
-    src_name = file_id or pdf_url
     if file_id:
         document = {"type": "file", "file_id": file_id}
-    else:
+    elif pdf_url:
         document = {"type": "document_url", "document_url": pdf_url}
+    else:
+        document = {"type": "base64", "base64": b64}
     ocr_response = await client.ocr.process_async(
         model=OCR_MODEL,
         document=document,
@@ -126,7 +137,9 @@ class BankStatementWorkflow:
     async def run(self, input: StatementInput) -> dict:
         docs = []
         for file_id in input.file_ids:
-            docs.append(await extract_statements(file_id=file_id))
+            docs.append(await extract_statements(src_name=file_id, file_id=file_id))
         for pdf_url in input.pdf_urls:
-            docs.append(await extract_statements(pdf_url=pdf_url))
+            docs.append(await extract_statements(src_name=pdf_url, pdf_url=pdf_url))
+        for d in input.documents:
+            docs.append(await extract_statements(src_name=d.name, b64=d.base64))
         return await build_workbook(docs, input.output_name)

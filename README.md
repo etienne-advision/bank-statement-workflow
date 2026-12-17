@@ -6,7 +6,7 @@ transaction workbook (XLSX).
 ## Pipeline
 
 ```
-PDF files (Mistral Files API ids, or public URLs)
+PDF files (Mistral Files API ids, public URLs, or inline base64)
         │
         ▼
 Mistral OCR (mistral-ocr-latest)          ── markdown pages
@@ -35,13 +35,14 @@ not fail the run.
 {
   "file_ids":  ["<mistral-file-id>", "..."],
   "pdf_urls":  ["https://...", "..."],
+  "documents": [{"name": "statement.pdf", "base64": "..."}],
   "output_name": "combined-bank-statements.xlsx"
 }
 ```
 
 Upload statement PDFs to the Files API with `purpose="ocr"` first (free OCR on
-uploaded files, subject to platform limits), or pass public URLs. `file_ids`
-and `pdf_urls` can be combined.
+uploaded files, subject to platform limits), pass public URLs, or send small
+PDFs inline as base64 in `documents`. All three lists can be combined.
 
 ## Output
 
