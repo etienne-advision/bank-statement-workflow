@@ -21,11 +21,11 @@ Validation gate                            ── every row must reconcile the
 openpyxl                                  ── one Excel table + live summary
         │
         ▼
-Combined XLSX uploaded to the Files API, signed download URL returned
+Combined XLSX returned base64-encoded in the workflow result
 ```
 
 The workflow is `bank-statement-extractor`. It runs one OCR+parse activity per
-file, then one activity that builds the workbook, uploads it and returns the
+file, then one activity that builds the workbook and returns it with the
 validation report. Each file is reported separately; an unrecognized file does
 not fail the run.
 
@@ -40,18 +40,26 @@ not fail the run.
 }
 ```
 
-Upload statement PDFs to the Files API with `purpose="ocr"` first (free OCR on
-uploaded files, subject to platform limits), pass public URLs, or send small
-PDFs inline as base64 in `documents`. All three lists can be combined.
+Upload statement PDFs to the Files API with `purpose="ocr"`, pass public URLs,
+or send small PDFs inline as base64 in `documents` (they go to OCR as a data
+URI). All three lists can be combined.
 
 ## Output
 
 The workflow result (JSON) contains:
 
-- `workbook_file_id`, `workbook_filename`, `download_url` (signed, 24h)
+- `workbook_filename`, `workbook_base64` (decode and save as .xlsx),
+  `workbook_size_bytes`
 - `n_transactions`, `n_statements`
 - `statements`: per-statement control totals and `validation` ("OK" or issue list)
 - `files`: per-file status, detected template, validation issues
+
+Notes:
+
+- Deployment service accounts cannot upload files to the Files API, so the
+  workbook is returned inline (`workbook_base64`). Keep total runs under the
+  platform's invocation I/O limit; for very large batches, split the input or
+  drive the workflow from your own infrastructure with a user API key.
 
 The workbook has two sheets:
 

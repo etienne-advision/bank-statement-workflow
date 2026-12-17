@@ -4,16 +4,17 @@ Pipeline (one activity per side effect, deterministic orchestration):
   1. extract_statements  OCR each PDF (Mistral OCR) and parse it with the
                          template engine (running-balance chain + stated
                          totals validation)
-  2. build_workbook       combine every parsed statement into one XLSX,
-                         upload it to the Files API and return a signed
-                         download URL plus the validation report
+  2. build_workbook       combine every parsed statement into one XLSX and
+                         return it base64-encoded in the result (deployment
+                         service accounts cannot upload files to the Files
+                         API, so the workbook is delivered inline)
 
 Input:
   file_ids    Mistral Files API ids of statement PDFs (upload with
               purpose="ocr")
   pdf_urls    public URLs of statement PDFs (alternative to file_ids)
   documents   inline statement PDFs, base64-encoded ({name, base64});
-              uploaded to the Files API by the worker, then OCRed
+              sent to OCR as a data URI
   output_name base name of the produced workbook (default
               "combined-bank-statements.xlsx")
 """
@@ -74,12 +75,9 @@ async def extract_statements(src_name: str = "statement.pdf", file_id: str = "",
     elif pdf_url:
         document = {"type": "document_url", "document_url": pdf_url}
     else:
-        # Inline base64 PDF: stage it on the Files API, then OCR by file id.
-        uploaded = await client.files.upload_async(
-            file={"file_name": src_name, "content": base64.b64decode(b64)},
-            purpose="ocr",
-        )
-        document = {"type": "file", "file_id": uploaded.id}
+        # Inline base64 PDF: send it to OCR as a data URI.
+        document = {"type": "document_url",
+                    "document_url": "data:application/pdf;base64," + b64}
     ocr_response = await client.ocr.process_async(
         model=OCR_MODEL,
         document=document,
@@ -102,7 +100,7 @@ async def extract_statements(src_name: str = "statement.pdf", file_id: str = "",
                    retry_policy_max_attempts=3)
 async def build_workbook(docs: list, output_name: str = "combined-bank-statements.xlsx",
                         client=Depends(get_mistral_client)) -> dict:
-    """Combine parsed documents into one workbook and upload it to the Files API."""
+    """Combine parsed documents into one workbook, returned base64-encoded."""
     ok_docs = [d for d in docs if d["status"] == "ok"]
     all_tx = [t for d in ok_docs for t in d["transactions"]]
     all_stmts = [s for d in ok_docs for s in d["statements"]]
@@ -112,11 +110,6 @@ async def build_workbook(docs: list, output_name: str = "combined-bank-statement
                 "files": [{k: v for k, v in d.items() if k not in ("transactions", "statements")}
                           for d in docs]}
     xlsx_bytes = build_workbook_bytes(all_tx, all_stmts)
-    uploaded = await client.files.upload_async(
-        file={"file_name": output_name, "content": xlsx_bytes},
-        purpose="ocr",
-    )
-    signed = await client.files.get_signed_url_async(file_id=uploaded.id, expiry=24)
     per_statement = []
     for d in ok_docs:
         for s in d["validation"]["statements"]:
@@ -126,9 +119,9 @@ async def build_workbook(docs: list, output_name: str = "combined-bank-statement
                 "validation", "issues")})
     return {
         "status": "ok",
-        "workbook_file_id": uploaded.id,
         "workbook_filename": output_name,
-        "download_url": signed.url,
+        "workbook_base64": base64.b64encode(xlsx_bytes).decode("ascii"),
+        "workbook_size_bytes": len(xlsx_bytes),
         "n_transactions": len(all_tx),
         "n_statements": len(all_stmts),
         "statements": per_statement,
