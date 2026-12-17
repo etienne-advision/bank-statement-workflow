@@ -13,10 +13,11 @@ Input:
               purpose="ocr")
   pdf_urls    public URLs of statement PDFs (alternative to file_ids)
   documents   inline statement PDFs, base64-encoded ({name, base64});
-              handy for small batches without a Files API pre-upload
+              uploaded to the Files API by the worker, then OCRed
   output_name base name of the produced workbook (default
               "combined-bank-statements.xlsx")
 """
+import base64
 from datetime import timedelta
 
 import mistralai.workflows as workflows
@@ -73,7 +74,12 @@ async def extract_statements(src_name: str = "statement.pdf", file_id: str = "",
     elif pdf_url:
         document = {"type": "document_url", "document_url": pdf_url}
     else:
-        document = {"type": "base64", "base64": b64}
+        # Inline base64 PDF: stage it on the Files API, then OCR by file id.
+        uploaded = await client.files.upload_async(
+            file={"file_name": src_name, "content": base64.b64decode(b64)},
+            purpose="ocr",
+        )
+        document = {"type": "file", "file_id": uploaded.id}
     ocr_response = await client.ocr.process_async(
         model=OCR_MODEL,
         document=document,
