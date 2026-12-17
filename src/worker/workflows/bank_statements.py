@@ -61,6 +61,7 @@ def _file_summary(doc: dict) -> dict:
         "validation_issues": v["issues"],
         "rounding_quirks": v["quirks"],
         "order_anomalies": v["order_anomalies"],
+        "validation_statements": v["statements"],
     }
 
 
@@ -107,12 +108,12 @@ async def build_workbook(docs: list, output_name: str = "combined-bank-statement
     if not all_tx:
         return {"status": "error",
                 "error": "no recognizable bank statement in the provided files",
-                "files": [{k: v for k, v in d.items() if k not in ("transactions", "statements")}
+                "files": [{k: v for k, v in d.items() if k not in ("transactions", "statements", "validation_statements")}
                           for d in docs]}
     xlsx_bytes = build_workbook_bytes(all_tx, all_stmts)
     per_statement = []
     for d in ok_docs:
-        for s in d["validation"]["statements"]:
+        for s in d["validation_statements"]:
             per_statement.append({k: s[k] for k in (
                 "bank", "client", "account", "period", "currency", "n_transactions",
                 "total_debits", "total_credits", "stated_debits", "stated_credits",
@@ -125,7 +126,7 @@ async def build_workbook(docs: list, output_name: str = "combined-bank-statement
         "n_transactions": len(all_tx),
         "n_statements": len(all_stmts),
         "statements": per_statement,
-        "files": [{k: v for k, v in d.items() if k not in ("transactions", "statements")}
+        "files": [{k: v for k, v in d.items() if k not in ("transactions", "statements", "validation_statements")}
                   for d in docs],
     }
 
